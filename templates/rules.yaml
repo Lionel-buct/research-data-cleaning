@@ -1,0 +1,60 @@
+# 清洗规则配置模板（rules.yaml）
+# 用法：把本文件复制到 /app/work/rules.yaml，按数据字典与清洗工单填写后，
+# 由脚本读取并执行。所有字段必须来自字典/QC 规则/工单，不得臆造。
+
+version: "1.0"
+# 本次运行元信息：输入文件哈希、依赖版本、随机种子、运行时间由脚本/日志记录。
+
+input:
+  files: []                 # 输入数据文件相对路径列表
+  encoding_hint: null       # 若已知编码可填写，如 "utf-8-sig"；未知则留 null 让脚本探测
+
+missing_codes:              # 缺失码：按字典核对，不要照抄本模板
+  - ""                      # 空串
+  - "NA"
+  - "NaN"
+  - "-999"
+  - "-9999"
+  - "N/A"
+  - "—"
+  - "."
+
+# 缺失语义标记（分列记录，不合并）：
+#   true_zero      -> 真值 0（有效观测）
+#   entry_missing  -> 录入缺失（空/NA/-999 等）
+#   not_detected   -> 未检测（ND/n.d.）
+#   below_lod      -> 低于检出限（<LOD/<LOQ/BLQ，保留界值，不填补）
+# 下面列出各列应归入的缺失码与语义映射，实际以字典为准。
+
+fields:                   # 逐字段规则（列名用解码后的规范名）
+  - column: "sample_id"
+    role: "primary_key"   # primary_key | measure | covariate | id
+    dtype: "string"
+    required: true
+    missing: ["", "NA", "-999"]
+    normalize:             # 主键归一化（用于近似去重）
+      trim: true
+      case: "lower"
+      strip_units: ["mg/L", "μg/mL", "mg·L⁻¹", "mgL-1"]
+  - column: "concentration"
+    role: "measure"
+    dtype: "float"
+    unit: "mg/L"           # 原单位
+    target_unit: "mg/L"    # 目标单位（由 QC 规则指定）
+    factor: 1.0            # 换算因子：目标值 = 原值 × factor；必须来自 QC 规则
+    bounds: { min: 0, max: 1000 }   # 物理/QC 上下限（用于异常判定）
+    missing: ["", "NA", "ND", "<LOD", "-999"]
+
+dedup:
+  keys: ["sample_id"]      # 真实主键（来自字典/工单）
+  exact: true              # 先做全列精确去重
+  fuzzy: true              # 再做主键归一化后近似去重
+  keep: "most_complete"    # 保留依据：most_complete | first | workorder 指定
+  fuzzy_threshold: 0.9     # 相似度阈值（仅对主键文本；低阈值宁可保守）
+
+outlier:
+  method: ["bounds", "iqr"]   # 判定方法：bounds(物理上下限) 必选；iqr/zscore/mad 可选佐证
+  action: "flag_keep"         # 默认：标记并保留；删除/盖帽必须由工单指定
+  iqr_k: 1.5
+
+seed: null                 # 若流程含随机步骤，固定种子保证可复现；无随机步骤则留 null
