@@ -50,6 +50,29 @@ def sniff_encoding(path: Path):
     return None, raw
 
 
+# 常见 mojibake 双编码乱码标记（长标记为主，避免误报）
+MOJIBAKE_MARKERS = ("锟斤拷", "烫烫烫", "屯屯屯", "Ã©", "Ã¨", "â€", "Â©", "ä¸", "ç»", "ï»¿")
+
+
+def detect_mojibake(text: str):
+    """返回命中的乱码标记列表；为空表示未检出。"""
+    return [m for m in MOJIBAKE_MARKERS if m in text]
+
+
+def try_repair_mojibake(raw: bytes):
+    """尝试修复常见双编码：UTF-8 字节被误当 latin-1/cp1252 解码后重存。
+
+    返回修复后的文本；修复失败或修复后仍含乱码标记则返回 None。
+    """
+    try:
+        fixed = raw.decode("latin-1").encode("latin-1", errors="strict").decode("utf-8")
+        if fixed != raw.decode("latin-1") and not detect_mojibake(fixed):
+            return fixed
+    except (UnicodeDecodeError, UnicodeEncodeError):
+        pass
+    return None
+
+
 def sniff_delimiter(text: str):
     """在第一行里统计候选分隔符出现次数，取最多者。"""
     first_line = text.splitlines()[0] if text.splitlines() else ""
@@ -135,11 +158,21 @@ def main():
             inventory[str(p)] = {"encoding": None, "error": "unreadable"}
             continue
         text = raw.decode(enc)
+        moji = detect_mojibake(text)
+        repair_note = None
+        if moji:
+            repaired = try_repair_mojibake(raw)
+            if repaired is not None:
+                repair_note = "repaired_utf8_as_latin1"
+                text = repaired
         delim = sniff_delimiter(text)
-        df = pd.read_csv(p, encoding=enc, sep=delim, dtype=str, keep_default_na=False)
+        # 用修复后的文本重新解析（写临时再读，或直接从 text 读）
+        import io
+        df = pd.read_csv(io.StringIO(text), sep=delim, dtype=str, keep_default_na=False)
         frames[str(p)] = df
         inventory[str(p)] = {"encoding": enc, "delimiter": delim,
-                             "sha256": sha256(p), "shape": list(df.shape)}
+                             "sha256": sha256(p), "shape": list(df.shape),
+                             "mojibake": moji or None, "repair": repair_note}
 
     if not frames:
         (out / "result.json").write_text(json.dumps(
@@ -253,7 +286,7 @@ def main():
                                            "recomputed": recomputed})
     report["consistency_check"] = check
 
-    # ---- 输出 ----
+    # ---- 输出（对齐 result.json 固定骨架）----
     if "_nk" in df.columns:
         df = df.drop(columns=["_nk"])
     df.to_csv(out / "cleaned_data.csv", index=False)
@@ -261,12 +294,16 @@ def main():
     (out / "quality_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     (out / "inventory.json").write_text(json.dumps(inventory, ensure_ascii=False, indent=2), encoding="utf-8")
     result = {
+        "case_id": rules.get("case_id", "unknown"),
         "status": "success",
-        "shape_after": list(df.shape),
+        "summary": f"清洗完成：{df.shape[0]} 行 {df.shape[1]} 列，{len(change_records)} 条改动记录",
+        "cleaned_table": "cleaned_data.csv",
+        "rules": "rules.yaml",
         "quality_report": report,
         "change_records": change_records,
-        "inventory": inventory,
-        "outputs": ["cleaned_data.csv", "quality_report.json", "rules.yaml", "inventory.json"],
+        "sources": [{"path": k, "sha256": v.get("sha256")} for k, v in inventory.items()],
+        "uncertainty": [f"{k}: mojibake={v.get('mojibake')}" for k, v in inventory.items() if v.get("mojibake")],
+        "limits": "见 quality_report.consistency_check 与 change_records；单位/规则未给出处不做换算",
     }
     (out / "result.json").write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
     print("done:", out / "result.json")
