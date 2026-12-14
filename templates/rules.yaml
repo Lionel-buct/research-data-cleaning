@@ -4,6 +4,7 @@
 
 version: "1.0"
 # 本次运行元信息：输入文件哈希、依赖版本、随机种子、运行时间由脚本/日志记录。
+case_id: "unknown"          # 来自 /input/case.json；脚本会写入 result.json
 
 input:
   files: []                 # 输入数据文件相对路径列表
