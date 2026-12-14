@@ -1,0 +1,24 @@
+{
+  "case_id": "<来自 case.json>",
+  "status": "success | partial | failed | stuck",
+  "summary": "一句结果概述",
+  "cleaned_table": "cleaned_data.csv",
+  "rules": "rules.yaml",
+  "quality_report": {
+    "shape_after": [0, 0],
+    "per_field": {
+      "<列名>": {
+        "missing_rate": 0.0,
+        "missing_type_counts": { "valid": 0, "entry_missing": 0, "not_detected": 0, "below_lod": 0, "true_zero": 0 },
+        "outlier_count": 0
+      }
+    },
+    "consistency_check": { "status": "pass | fail", "discrepancies": [] }
+  },
+  "change_records": [
+    { "field": "<列名>", "before": "<改动前>", "after": "<改动后>", "rule": "<依据>", "row": "<主键或行号>" }
+  ],
+  "sources": [ { "path": "<输入文件路径>", "sha256": "<哈希>" } ],
+  "uncertainty": ["<无法判断/待人工确认项>"],
+  "limits": "<部分结果的边界与不适用情形>"
+}
